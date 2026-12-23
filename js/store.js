@@ -1,5 +1,5 @@
 // Everything the learner creates lives in this browser only (IndexedDB).
-let db; const DEF = { cards: {}, known: {}, lessons: {}, texts: [], days: {}, set: { mode: 'gender', fs: 1.2, theme: 'auto', rate: .9 } };
+let db; const DEF = { cards: {}, known: {}, lessons: {}, texts: [], days: {}, set: { train: true, mode: 'gender', fs: 1.2, theme: 'auto', rate: .9 } };
 export let S = structuredClone(DEF);
 const open = () => new Promise((ok, no) => { const r = indexedDB.open('mot-a-mot', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const merge = d => { S = { ...structuredClone(DEF), ...d, set: { ...DEF.set, ...(d?.set || {}) } }; };

@@ -158,7 +158,7 @@ const pages = {
   },
   more() {
     const s = S.set;
-    return `<h1>Settings</h1><label for="th">Theme</label><select id="th" data-set="theme">${[['auto', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, t]) => `<option value="${k}" ${s.theme === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    return `<h1>Settings</h1><label class="check"><input type="checkbox" data-set="train" ${s.train ? 'checked' : ''}> I study on the train</label><p class="small muted">No speaking exercises, and the app never uses your microphone. In lessons, sound plays only when you press a play button.</p><label for="th">Theme</label><select id="th" data-set="theme">${[['auto', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, t]) => `<option value="${k}" ${s.theme === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <label for="fs">Reading text size</label><input id="fs" type="range" min="1" max="1.8" step=".1" value="${s.fs}" data-set="fs"><p class="fr" lang="fr" style="font:var(--fs)/1.6 var(--read)">Le gouvernement a annoncé une réforme.</p>
     <label for="rt">Speaking speed</label><input id="rt" type="range" min=".5" max="1.2" step=".1" value="${s.rate}" data-set="rate">
     <h2>Offline use</h2><p id="off" class="muted">Checking…</p><p>To install: in Chrome or Edge, use the install icon in the address bar or “Add to Home screen” in the menu. On iPhone, tap Share, then “Add to Home Screen”.</p>
@@ -190,6 +190,8 @@ function english(q) { if (q.length < 2 || !/^[a-z' -]+$/.test(q)) return []; con
   return [...hit.keys()].flatMap(w => lex.entries(w).filter(e => e.p !== 'name').map(e => { const i = e.s.findIndex(s => rx.test(s[0])); return i < 0 ? null : [w, e.p, e.s[i][0], (e.r || 3e4) * (ex.test(e.s[i][0]) ? 1 : 6) * (1 + i * 3)]; }).filter(Boolean)).sort((a, b) => a[3] - b[3]).slice(0, 12); }
 
 // ---------- lesson practice ----------
+// S.set.train (on by default): the learner can't speak aloud. Any future speaking exercise must be skipped when it is on.
+const autoSay = t => { if (!S.set.train) setTimeout(() => say(t), 50); };
 let Q = null;
 function startQuiz(l) {
   const v = l.v, wrong = (i, j) => shuffle(v.filter((_, k) => k !== i)).slice(0, 3).map(x => x[j]);
@@ -201,9 +203,9 @@ function showQ() {
   if (i >= items.length) { S.lessons[l.id] = Date.now(); let n = 0; for (const [f, e] of l.v) if (addVocab(f, e)) n++; studied(); const nx = LESSONS[LESSONS.indexOf(l) + 1];
     main.innerHTML = `<div class="quiz"><h1>Lesson complete</h1><p>You got ${Q.ok} of ${Q.total} right first time.${n ? ` ${n} new words are now in your flashcards.` : ''}</p><div class="row">${nx ? `<a class="btn pri" href="#/lesson/${nx.id}">Next: ${esc(nx.t)}</a>` : '<a class="btn pri" href="#/read">Read the news</a>'}<a class="btn" href="#/review">Review flashcards</a><a class="btn" href="#/learn">All lessons</a></div></div>`; return; }
   const [k, a, b, c] = items[i], H = { c: 'Choose the answer', f: 'Fill in the missing word', b: 'Put the words in order', l: 'Listen and type what you hear' }[k]; let body;
-  if (k === 'c') { Q.o = shuffle(b); body = `<p class="qq">${esc(a)}</p><div class="opts">${Q.o.map((o, j) => `<button data-opt="${j}">${esc(o)}</button>`).join('')}</div>`; if (c) setTimeout(() => say(c), 50); }
+  if (k === 'c') { Q.o = shuffle(b); body = `<p class="qq">${esc(a)}</p><div class="opts">${Q.o.map((o, j) => `<button data-opt="${j}">${esc(o)}</button>`).join('')}</div>`; if (c) autoSay(c); }
   if (k === 'f') body = `<p class="qq" lang="fr">${esc(a).replace('___', '<b>____</b>')}</p><p class="muted">${esc(c)}</p>`;
-  if (k === 'l') { body = `<p class="row"><button data-say="${esc(a)}">${'Play'}</button><button data-slow="${esc(a)}">Play slowly</button></p>`; setTimeout(() => say(a), 50); }
+  if (k === 'l') { body = `<p class="row"><button data-say="${esc(a)}">${'Play'}</button><button data-slow="${esc(a)}">Play slowly</button></p>`; autoSay(a); }
   if (k === 'b') { Q.w = shuffle(a.replace(/[.!?]/g, '').trim().split(/\s+/)); Q.p = []; body = `<p class="qq">${esc(b)}</p><div class="chips out" id="out" lang="fr"></div><div class="chips" id="bank" lang="fr"></div><button class="pri" data-act="chk">Check</button>`; }
   if (k === 'f' || k === 'l') body += `<form id="ans"><input id="inp" lang="fr" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Your answer"><p class="row"><button class="pri">Check</button>${[...'éèêàçôù'].map(ch => `<button type="button" data-ch="${ch}" style="padding:.4rem .7rem">${ch}</button>`).join('')}</p></form>`;
   main.innerHTML = `<div class="quiz"><div class="prog" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="${items.length}" aria-valuenow="${i}"><i style="width:${100 * i / items.length}%"></i></div><p class="muted">${H}</p>${body}<div id="fb" aria-live="polite"></div><p class="small" style="margin-top:2rem"><a href="#/lesson/${l.id}">Back to the lesson</a></p></div>`; if (k === 'b') chips(); $('#inp')?.focus(); scrollTo(0, 0);
@@ -288,6 +290,7 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'ans') { const [k, a, b] = Q.items[Q.i]; typed($('#inp').value, k === 'f' ? b : a); } if (e.target.id === 'add') { const id = addText({ t: $('#at').value.trim(), b: paras($('#ax').value) }); if (id) location.hash = '#/text/' + id; } });
 document.addEventListener('change', async e => { const t = e.target, cj = t.closest('#cj');
   if (cj) { const v = $('#tense', cj).value, h = conjHtml(cj.dataset.l, cj.dataset.f, $('#refl', cj).checked, v), id = t.id; cj.outerHTML = h; $('#' + id)?.focus(); }
+  if (t.dataset.set === 'train') { S.set.train = t.checked; save(); }
   if (t.dataset.set === 'theme') { S.set.theme = t.value; save(); theme(); }
   if (t.id === 'file' && t.files[0]) { try { const d = JSON.parse(await t.files[0].text()); if (confirm('Replace the progress on this device with this backup?')) { restore(d); theme(); go(); toast('Backup restored'); } } catch (x) { toast(x.message.startsWith('Not a') ? x.message : 'That file couldn’t be read.'); } t.value = ''; } });
 let dt; document.addEventListener('input', e => { const t = e.target; if (['fs', 'rate'].includes(t.dataset.set)) { S.set[t.dataset.set] = +t.value; save(); theme(); } if (t.id === 'q' && lex) { clearTimeout(dt); dt = setTimeout(() => { const r = $('#res'); if (r) r.innerHTML = dictRes(t.value); }, 180); } });

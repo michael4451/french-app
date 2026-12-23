@@ -1,0 +1,33 @@
+name: Update news and publish
+on:
+  push: { branches: [main] }
+  schedule: [{ cron: '17 4 * * *' }, { cron: '17 8,12,16,20 * * *' }]
+  workflow_dispatch:
+permissions: { contents: write, pages: write, id-token: write }
+concurrency: { group: site, cancel-in-progress: false }
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Fetch articles
+        run: node tools/fetch-news.mjs
+      - name: Refresh offline file list
+        run: node tools/stamp.mjs
+      - name: Save articles (once a day, to keep the history small)
+        if: github.event.schedule == '17 4 * * *'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/news.json
+          git diff --cached --quiet || { git commit -m "Update articles"; git push || echo "main moved on; articles are still published below"; }
+      - name: Collect site files
+        run: mkdir _site && cp -r index.html manifest.webmanifest sw.js css js icons data _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+      - id: d
+        uses: actions/deploy-pages@v4

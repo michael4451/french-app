@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mot à mot: read French from zero</title>
+<meta name="description" content="Learn French from zero, then read real news articles by tapping any word. Works offline.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://counter.theconversation.com; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#1f3fd1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar"><a class="brand" href="#/learn" lang="fr">Mot à mot</a>
+<nav aria-label="Main"><a href="#/learn" data-nav="learn">Learn</a><a href="#/read" data-nav="read">Read</a><a href="#/words" data-nav="words">Words</a><a href="#/dict" data-nav="dict">Dictionary</a><a href="#/more" data-nav="more">Settings</a></nav></header>
+<div class="layout"><main id="main" tabindex="-1"><p class="muted">Loading…</p></main>
+<aside id="panel" aria-label="Word details" hidden></aside></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

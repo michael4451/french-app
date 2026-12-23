@@ -17,6 +17,27 @@ const lexReady = swReady.then(() => Promise.all([getFile('dict.txt', 'text'), ge
 const newsReady = getFile('news.json', 'json').then(n => { news = n; }).catch(() => {});
 lexReady.catch(() => toast('The dictionary couldn’t be downloaded. Connect to the internet and reload.'));
 
+// ---------- refresh ----------
+// A new version installs in the background; this page keeps running the old code until it reloads.
+const refreshBtn = $('#refresh'), label = t => { $('span', refreshBtn).textContent = t; };
+let stale = false, hadSw = !!navigator.serviceWorker?.controller;
+navigator.serviceWorker?.addEventListener('controllerchange', () => { if (hadSw) { stale = true; if (!refreshBtn.disabled) { label('Update ready'); refreshBtn.classList.add('ready'); } } hadSw = true; });
+const reloadNew = () => { try { sessionStorage.setItem('updated', '1'); } catch {} location.reload(); };
+async function refreshApp() {
+  if (stale) return reloadNew();
+  refreshBtn.disabled = true; label('Checking…');
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.update(); else if (!navigator.onLine) throw Error('offline');
+    const w = reg?.installing || reg?.waiting;
+    if (w && hadSw) { label('Updating…'); await new Promise((ok, no) => { const f = () => w.state === 'activated' ? ok() : w.state === 'redundant' && no(Error('install failed')); w.addEventListener('statechange', f); f(); }); return reloadNew(); }
+    if (stale) return reloadNew();
+    const seen = new Set(news.items.map(a => a.id)); news = { ...await getFile('news.json', 'json'), loaded: 1 };
+    const n = news.items.filter(a => !seen.has(a.id)).length; if (route[0] === 'read') go(true);
+    toast(n ? `${n} new article${n > 1 ? 's' : ''} in Read` : 'You have the latest version and articles.');
+  } catch (e) { console.warn(e); toast(navigator.onLine && e.message === 'install failed' ? 'The update didn’t finish downloading. Try again.' : 'Couldn’t check for updates. Connect to the internet and try again.'); }
+  refreshBtn.disabled = false; label(stale ? 'Update ready' : 'Refresh');
+}
+
 // ---------- speech ----------
 let voice = null; const pick = () => { const v = speechSynthesis.getVoices().filter(v => /^fr/i.test(v.lang)); voice = v.find(x => x.localService && /fr[-_]FR/i.test(x.lang)) || v.find(x => /fr[-_]FR/i.test(x.lang)) || v[0] || null; };
 if ('speechSynthesis' in window) { pick(); speechSynthesis.addEventListener?.('voiceschanged', pick); }
@@ -239,7 +260,7 @@ matchMedia('(prefers-color-scheme:dark)').addEventListener('change', theme);
 // ---------- events ----------
 let playing = 0;
 const acts = {
-  close: closePanel, show() { R.show = true; showR(); }, nextq() { Q.lock = false; Q.i++; showQ(); }, chk() { const a = Q.items[Q.i][1]; verdict(norm(Q.p.map(j => Q.w[j]).join(' ')) === norm(a), a); },
+  close: closePanel, refresh: refreshApp, show() { R.show = true; showR(); }, nextq() { Q.lock = false; Q.i++; showQ(); }, chk() { const a = Q.items[Q.i][1]; verdict(norm(Q.p.map(j => Q.w[j]).join(' ')) === norm(a), a); },
   card() { const { r, T } = cur, id = r.lemma + '|' + r.pos; if (S.cards[id]) { delete S.cards[id]; save(); } else { const s = srcText(T); addCard(id, { fr: front(r, r.entry), en: r.entry.s.slice(0, 2).map(x => x[0]).join('; '), sen: s.length < 220 ? s : '' }); toast(`Added “${front(r, r.entry)}”`); } refresh(); },
   known() { const l = cur.r.lemma; if (S.known[l]) delete S.known[l]; else S.known[l] = 1; save(); refresh(); },
   translate() { translate(srcText(cur.T), $('#tr')); },
@@ -274,6 +295,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hid
 addEventListener('hashchange', () => { if (location.hash === '#main') return; intake(); go(); });
 
 const stored = await load(); theme(); intake(); go(); if (!stored) toast('This browser is blocking storage, so progress won’t be saved.');
+try { if (sessionStorage.getItem('updated')) { sessionStorage.removeItem('updated'); toast('Updated to the latest version.'); } } catch {}
 navigator.storage?.persist?.();
 lexReady.then(() => { if (route[0] === 'dict') { const q = $('#q'); $('#res').innerHTML = dictRes(q.value); } after(route[0]); }).catch(() => {});
 newsReady.then(() => { news.loaded = 1; if (route[0] === 'read' && S.set.tab !== 'mine') go(true); });

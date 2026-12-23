@@ -1,10 +1,11 @@
 // Everything the learner creates lives in this browser only (IndexedDB).
-let db; const DEF = { cards: {}, known: {}, lessons: {}, texts: [], days: {}, set: { train: true, mode: 'gender', fs: 1.2, theme: 'auto', rate: .9 } };
+let db; const DEF = { cards: {}, known: {}, lessons: {}, texts: [], days: {}, hist: {}, set: { train: true, mode: 'gender', fs: 1.2, theme: 'auto', rate: .9 } };
 export let S = structuredClone(DEF);
 const open = () => new Promise((ok, no) => { const r = indexedDB.open('mot-a-mot', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const merge = d => { S = { ...structuredClone(DEF), ...d, set: { ...DEF.set, ...(d?.set || {}) } }; };
 export async function load() { try { db = await open(); const d = await new Promise((ok, no) => { const r = db.transaction('kv').objectStore('kv').get('state'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); if (d) merge(d); } catch (e) { console.warn('storage unavailable', e); return false; } return true; }
-let timer; const write = () => { clearTimeout(timer); timer = 0; if (db) db.transaction('kv', 'readwrite').objectStore('kv').put(structuredClone(S), 'state'); };
+export const hook = {}; // hook.snap runs before every write, to note today's word counts
+let timer; const write = () => { hook.snap?.(); clearTimeout(timer); timer = 0; if (db) db.transaction('kv', 'readwrite').objectStore('kv').put(structuredClone(S), 'state'); };
 export const save = () => { clearTimeout(timer); timer = setTimeout(write, 150); };
 addEventListener('pagehide', () => timer && write()); document.addEventListener('visibilitychange', () => document.hidden && timer && write());
 export function restore(d) { if (!d || typeof d !== 'object' || typeof d.cards !== 'object' || !d.cards || !Array.isArray(d.texts)) throw Error('Not a backup file from this app'); merge(d); write(); }

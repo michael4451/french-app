@@ -3,17 +3,19 @@
 /*ASSETS*/const ASSETS = {
  "index.html": "ed4d81de0e96",
  "manifest.webmanifest": "3e402cecedac",
- "css/app.css": "cac91150faea",
- "js/app.js": "45555fc103ec",
+ "css/app.css": "b4be5dfc77c8",
+ "js/app.js": "9384051908e0",
  "js/grammar.js": "88e2987df34c",
  "js/lessons.js": "ed760ce191f3",
  "js/nlp.js": "feacb544bef5",
- "js/store.js": "6a286c29e3ce",
+ "js/progress.js": "9555360f37e5",
+ "js/store.js": "cecf82be9aef",
  "icons/icon-192.png": "d264285bdfe3",
  "icons/icon-512.png": "c8f412972b02",
- "data/dict.txt": "714960391000",
+ "data/dict.txt": "ee61e6522783",
  "data/forms.txt": "53d2dbe3dcdc",
  "data/verbs.txt": "1e79b537fa46",
+ "data/top.txt": "9b862bd92486",
  "data/model.bin": "06f823188177"
 };/*END*/
 const CACHE = 'mot-a-mot', NEWS = 'data/news.json', base = new URL('./', self.location).href;

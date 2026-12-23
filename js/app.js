@@ -1,7 +1,8 @@
 import { Lexicon, tokenize, sentences, analyse, loadModel } from './nlp.js';
 import { describe, resolveAll, gloss, conjugation, POSNAME, POS } from './grammar.js';
 import { LESSONS, STORIES } from './lessons.js';
-import { S, load, save, restore, studied, streak, addCard, gradeCard, nextIvl, due } from './store.js';
+import { S, load, save, restore, studied, streak, addCard, gradeCard, nextIvl, due, hook } from './store.js';
+import { setTop, vocab, snap, progressPage, levelCard, nextWords, drawHistory } from './progress.js';
 
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)], main = $('#main'), panel = $('#panel');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,6 +16,7 @@ const swReady = 'serviceWorker' in navigator ? navigator.serviceWorker.register(
 async function getFile(f, type) { for (let k = 0; ; k++) try { const r = await fetch('data/' + f); if (!r.ok) throw Error(f + ' ' + r.status); return await r[type](); } catch (e) { if (k > 1) throw e; await new Promise(r => setTimeout(r, 800 * (k + 1))); } }
 const lexReady = swReady.then(() => Promise.all([getFile('dict.txt', 'text'), getFile('forms.txt', 'text'), getFile('verbs.txt', 'text'), getFile('model.bin', 'arrayBuffer')])).then(([d, f, v, m]) => { lex = new Lexicon(d, f, v); model = loadModel(m); });
 const newsReady = getFile('news.json', 'json').then(n => { news = n; }).catch(() => {});
+const topReady = getFile('top.txt', 'text').then(setTop); hook.snap = snap;
 lexReady.catch(() => toast('The dictionary couldn’t be downloaded. Connect to the internet and reload.'));
 
 // ---------- refresh ----------
@@ -115,7 +117,7 @@ const pages = {
     const nx = LESSONS.find(l => !S.lessons[l.id]), n = due().length, st = streak(), dn = Object.keys(S.lessons).length;
     return `<h1>Learn French from zero</h1><p class="muted">${LESSONS.length} lessons take you from the alphabet to newspaper French. Then pick an article and tap any word you don’t know.</p>
     ${nx ? `<div class="next"><div><h2>${esc(nx.t)}</h2><p>${esc(nx.s)}</p></div><a class="btn" href="#/lesson/${nx.id}">${dn ? 'Continue' : 'Start here'}</a></div>` : `<div class="next"><div><h2>You finished every lesson</h2><p>Now read something new each day.</p></div><a class="btn" href="#/read">Read the news</a></div>`}
-    <div class="stats"><span><b>${dn}/${LESSONS.length}</b>lessons done</span><span><b>${st}</b>day streak</span><span><b>${n}</b>flashcards due</span></div>${n ? '<p><a class="btn" href="#/review">Review flashcards</a></p>' : ''}
+    <div class="stats"><span><b>${dn}/${LESSONS.length}</b>lessons done</span><span><b>${st}</b>day streak</span><span><b>${n}</b>flashcards due</span></div>${n ? '<p><a class="btn" href="#/review">Review flashcards</a></p>' : ''}${levelCard()}
     ${['A1', 'A2', 'B1'].map(lv => `<h2>${LV[lv]} (${lv})</h2><ol class="list">${LESSONS.map((l, i) => l.lv !== lv ? '' : `<li class="${S.lessons[l.id] ? 'done' : ''}"><a class="item" href="#/lesson/${l.id}"><span class="n">${S.lessons[l.id] ? '✓' : i + 1}</span><span><span class="t">${esc(l.t)}</span><span class="d">${esc(l.s)}</span></span></a></li>`).join('')}</ol>`).join('')}`;
   },
   lesson(id) {
@@ -149,10 +151,11 @@ const pages = {
   },
   words() {
     const c = Object.entries(S.cards), n = due().length;
-    return `<h1>Your words</h1><div class="stats"><span><b>${n}</b>due now</span><span><b>${c.length}</b>flashcards</span><span><b>${Object.keys(S.known).length}</b>marked as known</span></div>
+    return `<h1>Your words</h1><div class="stats"><span><b>${n}</b>due now</span><span><b>${c.length}</b>flashcards</span><span><b>${Object.keys(S.known).length}</b>marked as known</span></div><p><a class="btn" href="#/progress">See your progress by level</a></p>
     ${n ? '<p><a class="btn pri" href="#/review">Review now</a></p>' : `<p>${c.length ? 'Nothing is due. Come back later, or add words while you read.' : 'No flashcards yet. Finish a lesson, or tap a word while reading and choose “Add to flashcards”.'}</p>`}
     ${c.length ? `<h2>Flashcards</h2><ul class="list">${c.reverse().slice(0, 400).map(([id, x]) => `<li class="item"><span>${sayBtn(x.fr)}</span><span><a class="t" lang="fr" href="#/dict/${encodeURIComponent(id.split('|')[0])}">${esc(x.fr)}</a><span class="d">${esc(x.en)}</span></span><button data-rm="${esc(id)}" aria-label="Remove ${esc(x.fr)}">Remove</button></li>`).join('')}</ul>` : ''}`;
   },
+  progress: progressPage,
   dict(w) {
     return `<h1>Dictionary</h1><p class="muted">Type a French word in any form (<i lang="fr">allait</i>, <i lang="fr">yeux</i>) or an English word.</p><input id="q" type="search" aria-label="Search the dictionary" value="${esc(w || '')}" autocomplete="off" autocapitalize="off" spellcheck="false"><div id="res" style="margin-top:1.2rem">${lex ? dictRes(w || '') : '<p class="muted">Loading the dictionary…</p>'}</div>`;
   },
@@ -235,13 +238,16 @@ function go(keep) {
   route = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } }); const p = pages[route[0]] ? route[0] : 'learn';
   if (p === 'text' && !news.loaded && !STORIES.some(s => s.id === route[1])) newsReady.then(() => { news.loaded = 1; go(); });
   Q = R = null; TX = []; closePanel(); 'speechSynthesis' in window && speechSynthesis.cancel(); main.innerHTML = pages[p](route[1]);
-  const nav = { lesson: 'learn', quiz: 'learn', text: 'read', review: 'words' }[p] || p; $$('[data-nav]').forEach(a => a.dataset.nav === nav ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const nav = { lesson: 'learn', quiz: 'learn', text: 'read', review: 'words', progress: 'words' }[p] || p; $$('[data-nav]').forEach(a => a.dataset.nav === nav ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   after(p); if (!keep) scrollTo(0, 0);
 }
 function after(p) {
   paint(); if (p === 'text') { const g = $('#lg'); if (g) g.innerHTML = LEG[S.set.mode]; coverage(); }
-  const bm = $('#bm'); if (bm) bm.href = bookmarklet(); if (p === 'more') offline();
+  const bm = $('#bm'); if (bm) bm.href = bookmarklet(); if (p === 'more') offline(); if (p === 'progress') { drawHistory($('#hist')); showNext(); }
 }
+const mainEntry = w => { const rk = e => e.p === 'det' ? 0 : (e.r || 1e9) * (e.p === 'adj' ? .5 : 1); return lex.entries(w).sort((a, b) => rk(a) - rk(b))[0]; }; // an adjective often doubles as a noun (le nouveau): prefer the adjective. Determiners (son: his, her) come first
+function showNext() { const el = $('#nextw'); if (!el || !lex || !vocab()) return; const ws = nextWords(10, w => w !== 'de' && /^(noun|verb|adj|adv|num|intj|det)$/.test(mainEntry(w)?.p)); el.innerHTML = ws.length ? `<ul class="list">${ws.map(w => { const e = mainEntry(w); return `<li class="item"><span>${sayBtn(w)}</span><span><a class="t" lang="fr" href="#/dict/${encodeURIComponent(w)}">${esc(front({ lemma: w, pos: e.p }, e))}</a><span class="d">${esc(e.s[0][0])}</span></span><button data-know="${esc(w)}" aria-label="I know ${esc(w)}">I know it</button></li>`; }).join('')}</ul><p><button class="pri" data-act="addnext">Add ${ws.length > 1 ? `these ${ws.length} words` : 'this word'} to flashcards</button></p>` : '<p>You’ve started every one of the 5,000 most common words.</p>'; }
+const newCard = (w, e) => addCard(w + '|' + e.p, { fr: front({ lemma: w, pos: e.p }, e), en: e.s.slice(0, 2).map(x => x[0]).join('; ') });
 function bookmarklet() {
   const app = location.origin + location.pathname;
   const f = `(function(){var d=document,bad='aside,nav,footer,header,figure,form,button,[role=dialog],[class*=cookie],[class*=consent],[class*=newsletter]';function lk(e){return Array.prototype.reduce.call(e.querySelectorAll('a'),function(s,a){return s+a.innerText.length},e.closest('a')?1e6:0)}function ps(r){return Array.prototype.filter.call(r.querySelectorAll('p,h2,h3'),function(e){var c=e.closest(bad);return (!c||c==d.body||c==d.documentElement)&&e.offsetParent!==null&&lk(e)<0.6*e.innerText.length&&e.innerText.trim().length>(e.tagName=='P'?30:3)})}var best=[],n=0;Array.prototype.forEach.call(d.querySelectorAll('article,main,[itemprop=articleBody],body'),function(r){var a=ps(r),t=a.reduce(function(s,e){return s+e.innerText.length},0)*(r==d.body?0.6:1);if(t>n){n=t;best=a}});if(!best.length){alert('No article text found on this page.');return}var h=Array.prototype.find.call(d.querySelectorAll('h1'),function(e){return e.innerText.trim().length>8});var o={t:(h?h.innerText:d.title).trim(),url:location.href.split('?')[0],src:location.hostname.replace('www.',''),b:best.map(function(e){return e.tagName=='P'?{t:e.innerText.trim()}:{h:1,t:e.innerText.trim()}})};window.open('${app}#import='+encodeURIComponent(JSON.stringify(o)),'_blank')})()`;
@@ -265,6 +271,7 @@ const acts = {
   close: closePanel, refresh: refreshApp, show() { R.show = true; showR(); }, nextq() { Q.lock = false; Q.i++; showQ(); }, chk() { const a = Q.items[Q.i][1]; verdict(norm(Q.p.map(j => Q.w[j]).join(' ')) === norm(a), a); },
   card() { const { r, T } = cur, id = r.lemma + '|' + r.pos; if (S.cards[id]) { delete S.cards[id]; save(); } else { const s = srcText(T); addCard(id, { fr: front(r, r.entry), en: r.entry.s.slice(0, 2).map(x => x[0]).join('; '), sen: s.length < 220 ? s : '' }); toast(`Added “${front(r, r.entry)}”`); } refresh(); },
   known() { const l = cur.r.lemma; if (S.known[l]) delete S.known[l]; else S.known[l] = 1; save(); refresh(); },
+  addnext() { const ws = $$('[data-know]').map(b => b.dataset.know); for (const w of ws) newCard(w, mainEntry(w)); toast(`${ws.length} words added to your flashcards`); go(true); },
   translate() { translate(srcText(cur.T), $('#tr')); },
   play(b) { if (playing) { playing = 0; speechSynthesis.cancel(); b.textContent = 'Listen'; return; } const P = $$('.reader [data-tx]').flatMap(e => { const x = TX[+e.dataset.tx]; return lex ? parseTx(x).map(T => x.t.slice(T[0].i, T[T.length - 1].i + T[T.length - 1].t.length)) : [x.t]; }); const me = playing = Date.now(); b.textContent = 'Stop'; let i = 0; say(P[i++]); const tick = () => { if (playing !== me) return; if (!b.isConnected) { playing = 0; return; } if (!speechSynthesis.speaking && !speechSynthesis.pending) { if (i >= P.length) { playing = 0; b.textContent = 'Listen'; return; } say(P[i++]); } setTimeout(tick, 250); }; setTimeout(tick, 600); },
   keep() { const a = news.items.find(x => x.id === route[1]); S.texts.unshift(a); save(); toast('Kept in My articles'); go(true); },
@@ -284,8 +291,9 @@ document.addEventListener('click', e => {
   if (d.put !== undefined) { Q.p.push(+d.put); return chips(); } if (d.un !== undefined) { Q.p.splice(+d.un, 1); return chips(); }
   if (d.ch) { const i = $('#inp'); i.setRangeText(d.ch, i.selectionStart, i.selectionEnd, 'end'); return i.focus(); }
   if (d.g !== undefined) { gradeCard(S.cards[R.id], +d.g); R.n++; R.show = false; return showR(); }
+  if (d.know) { S.known[d.know] = 1; save(); return go(true); }
   if (d.rm) { delete S.cards[d.rm]; save(); return go(true); }
-  if (d.dcard) { const [w, p] = d.dcard.split('|'), en = lex.entries(w).find(x => x.p === p); if (S.cards[d.dcard]) { delete S.cards[d.dcard]; save(); b.textContent = 'Add to flashcards'; } else { addCard(d.dcard, { fr: front({ lemma: w, pos: p }, en), en: en.s.slice(0, 2).map(x => x[0]).join('; ') }); b.textContent = 'Remove from flashcards'; } }
+  if (d.dcard) { const [w, p] = d.dcard.split('|'), en = lex.entries(w).find(x => x.p === p); if (S.cards[d.dcard]) { delete S.cards[d.dcard]; save(); b.textContent = 'Add to flashcards'; } else { newCard(w, en); b.textContent = 'Remove from flashcards'; } }
 });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'ans') { const [k, a, b] = Q.items[Q.i]; typed($('#inp').value, k === 'f' ? b : a); } if (e.target.id === 'add') { const id = addText({ t: $('#at').value.trim(), b: paras($('#ax').value) }); if (id) location.hash = '#/text/' + id; } });
 document.addEventListener('change', async e => { const t = e.target, cj = t.closest('#cj');
@@ -301,4 +309,6 @@ const stored = await load(); theme(); intake(); go(); if (!stored) toast('This b
 try { if (sessionStorage.getItem('updated')) { sessionStorage.removeItem('updated'); toast('Updated to the latest version.'); } } catch {}
 navigator.storage?.persist?.();
 lexReady.then(() => { if (route[0] === 'dict') { const q = $('#q'); $('#res').innerHTML = dictRes(q.value); } after(route[0]); }).catch(() => {});
+topReady.then(() => { if (['learn', 'progress', ''].includes(route[0])) go(true); }).catch(() => {});
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => drawHistory($('#hist')), 150); });
 newsReady.then(() => { news.loaded = 1; if (route[0] === 'read' && S.set.tab !== 'mine') go(true); });

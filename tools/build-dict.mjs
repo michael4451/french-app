@@ -1,4 +1,4 @@
-// Builds data/dict.txt, data/forms.txt and data/verbs.txt.
+// Builds data/dict.txt, data/forms.txt, data/verbs.txt and data/top.txt.
 // usage: node tools/build-dict.mjs <kaikki French jsonl.gz> <Lexique383.tsv>
 import fs from 'node:fs'; import zlib from 'node:zlib'; import readline from 'node:readline';
 const [kaikki, lexique] = process.argv.slice(2);
@@ -14,7 +14,7 @@ for (const line of fs.readFileSync(lexique, 'utf8').split('\n').slice(1)) {
   freq.set(k, Math.max(freq.get(k) || 0, f)); freqAny.set(c[2], Math.max(freqAny.get(c[2]) || 0, f));
   formFreq.set(c[0], (formFreq.get(c[0]) || 0) + (+c[8] + +c[9]) / 2);
 }
-const ranked = [...freq].sort((a, b) => b[1] - a[1]); const rank = new Map(ranked.map(([k], i) => [k, i + 1]));
+const ranked = [...freq].sort((a, b) => b[1] - a[1]); const ranks = new Map(ranked.map(([k], i) => [k, i + 1])), rank = { get: k => ranks.get(k) || ranks.get(k.replace(/œ/g, 'oe')) }; // Lexique writes œ as oe
 const band = (w, p) => { const r = rank.get(w + '|' + p) || (freqAny.has(w) && !['name','noun','verb','adj','adv'].includes(p) ? 900 : 1e9);
   return r <= 1000 ? 1 : r <= 2500 ? 2 : r <= 5000 ? 3 : r <= 10000 ? 4 : r < 1e9 ? 5 : 6; };
 
@@ -114,3 +114,8 @@ write('forms.txt', [...forms].sort((a, b) => cmp(a[0], b[0])).map(([f, m]) => f 
 write('verbs.txt', [...verbs].filter(([v]) => dict.has(v)).sort((a, b) => cmp(a[0], b[0])).map(([v, { aux, t }]) => {
   const all = ORDER.map(s => t[s] || ''), nz = all.filter(Boolean); let st = nz[0]; for (const x of nz) while (!x.startsWith(st)) st = st.slice(0, -1);
   return `${v}\t${aux}\t${st}\t${ORDER.map(s => t[s] ? t[s].slice(st.length) : '*').join(',')}`; }));
+// the 5,000 most common base words, most common first: the yardstick for the Progress page.
+// A line is the word, then any forms Lexique lists separately that count as the same word. Shortened forms (l', d') and single letters are left out.
+const SAME = Object.fromEntries('le la les|un une des|je nous|tu vous|il ils|elle elles|son sa ses|mon ma mes|ton ta tes|ce cet cette ces|leur leurs|notre nos|votre vos|quel quelle quels quelles|tout toute tous toutes|celui celle ceux celles|celui-ci celle-ci ceux-ci celles-ci|celui-là celle-là ceux-là celles-là|aucun aucune|chacun chacune|certain certaine certains certaines|lequel laquelle lesquels lesquelles auquel auxquels auxquelles|nôtre nôtres|vôtre vôtres|elle-même elles-mêmes|bon bonne|beau bel|nul nulle|blanc blanche|vif vive|rond ronde'.split('|').flatMap(g => { const [b, ...x] = g.split(' '); return x.map(y => [y, b]); }));
+const total = new Map(); for (const [k, f] of freq) { const w = k.split('|')[0], o = w.replace(/oe/g, 'œ'), l = SAME[w] || (dict.has(o) ? o : w); total.set(l, (total.get(l) || 0) + f); }
+write('top.txt', [...total].filter(([w]) => dict.has(w) && !/'$|^[^àyô]$/.test(w)).sort((a, b) => b[1] - a[1]).slice(0, 5000).map(([w]) => [w, ...Object.keys(SAME).filter(x => SAME[x] === w)].join('\t')));
